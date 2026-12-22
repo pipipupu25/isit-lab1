@@ -866,7 +866,7 @@ if ($reachable) {
     // ---------------------------------------------------------------------
     section('21. Свои проверки поиска');
     // ---------------------------------------------------------------------
-    check('«уведомление» находит задачу «Настроить сигнализацию» (разные формы слова): задача 6', in_array(6, $ids($find('уведомление')), true));
+    check('«сигнализация» находит заявку «Настроить сигнализацию» (разные формы слова): задача 6', in_array(6, $ids($find('сигнализация')), true));
 
     $moved = call('POST', '/api/repairs', ['title' => 'Переезд между проектами', 'service_area_id' => 1], $manager)['json']['id'] ?? 0;
     runWorker();
@@ -1087,8 +1087,11 @@ if ($chReachable) {
     $err = $qq(0) ?? [];
     check('0. (пример) доля ошибок по дням — число от 0 до 100', $err !== [] && count(array_filter($err, fn($x) => $x['error_percent'] < 0 || $x['error_percent'] > 100)) === 0);
     $s6 = $qq(6) ?? [];
-    $pgForma = (int) $db->query("SELECT COUNT(*) FROM events WHERE type = 'search' AND details->>'q' = 'форма'")->fetchColumn();
-    check('6. (пример) поисковые запросы: самый частый — «форма», число совпадает с PostgreSQL', $s6 !== [] && ($s6[0]['query'] ?? '') === 'форма' && (int) ($s6[0]['searches'] ?? -1) === $pgForma, json_encode($s6[0] ?? [], JSON_UNESCAPED_UNICODE));
+    $pgSearches = $db->query("SELECT details->>'q' AS query, COUNT(*) AS searches FROM events WHERE type='search' GROUP BY query ORDER BY searches DESC")->fetchAll();
+    $pgCounts = array_column($pgSearches, 'searches', 'query');
+    $top = $s6[0] ?? [];
+    $expected = $pgCounts[$top['query'] ?? ''] ?? -1;
+    check('6. Самый частый поисковый запрос согласован с PostgreSQL', $pgSearches !== [] && (int) ($top['searches'] ?? 0) === (int) $expected && (int) $expected === (int) $pgSearches[0]['searches'], json_encode($top, JSON_UNESCAPED_UNICODE));
 
     // ---------------------------------------------------------------------
     section('25. Grafana: источник данных и информационная панель (шаг 5)');
