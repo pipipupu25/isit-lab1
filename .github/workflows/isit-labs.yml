@@ -1,0 +1,75 @@
+name: Проверка ИСиТ №9–16
+on:
+  push:
+    branches: [codex/isit-labs-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start database and optional services
+        env:
+          N: ${{ matrix.lab }}
+        run: |
+          set -euxo pipefail
+          mkdir -p logs
+          stack=lab16/src/docker-compose.yml
+          sudo sysctl -w vm.max_map_count=262144
+          if [ "$N" -ge 14 ]; then
+            docker compose -f "$stack" --profile full up -d --wait --wait-timeout 180
+          elif [ "$N" -eq 13 ]; then
+            docker compose -f "$stack" --profile search up -d --wait --wait-timeout 180
+          else
+            docker compose -f "$stack" up -d --wait --wait-timeout 180
+          fi
+          docker build -t isit-php lab16/src
+          if [ "$N" -ge 13 ]; then curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:9200/_cluster/health > logs/opensearch.json; fi
+          if [ "$N" -ge 14 ]; then
+            curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:8123/ping > logs/clickhouse.txt
+            curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:3000/api/health > logs/grafana.json
+          fi
+      - name: Test app and domain
+        env:
+          N: ${{ matrix.lab }}
+        run: |
+          set -euxo pipefail
+          app="$GITHUB_WORKSPACE/lab$N"
+          shared=(--network host -v "$app:/lab" -w /lab/src -e APP_DEBUG=1 -e AI_MODE=mock)
+          php() { docker run --rm "${shared[@]}" isit-php php "$@"; }
+          php bin/reset-db.php | tee logs/reset.txt
+          docker run -d --name isit-check-web "${shared[@]}" isit-php php -S 127.0.0.1:8000 -t public
+          trap 'docker logs isit-check-web > logs/server.txt 2>&1 || true; docker rm -f isit-check-web || true' EXIT
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/client/ > /dev/null
+          php tests/repair-domain.php | tee logs/domain.txt
+          if [ "$N" -ge 13 ]; then php bin/reindex.php | tee logs/reindex.txt; fi
+          if [ "$N" -ge 14 ]; then php bin/clickhouse-init.php | tee logs/init-clickhouse.txt; fi
+          if [ "$N" -eq 16 ]; then
+            php tests/run-all.php http://127.0.0.1:8000 | tee logs/tests.txt
+          else
+            php tests/api-tests.php http://127.0.0.1:8000 | tee logs/tests.txt
+          fi
+          case "$N" in
+            10) php bin/load-bigdata.php | tee logs/load-bigdata.txt
+                php bin/benchmark.php --url=http://127.0.0.1:8000 --n=10 --c=2 --d=2 | tee logs/benchmark.txt ;;
+            11) php bin/bench-async.php --url=http://127.0.0.1:8000 --n=3 | tee logs/benchmark.txt ;;
+            12) php bin/seed-events.php --count=20000 --days=30 | tee logs/seed-events.txt
+                php bin/analytics.php | tee logs/analytics.txt ;;
+            13) php bin/search-compare.php --url=http://127.0.0.1:8000 --n=10 | tee logs/benchmark.txt ;;
+            14) php bin/load-bigevents.php --count=1000000 | tee logs/load-bigevents.txt
+                php bin/seed-clickhouse.php --count=1000000 | tee logs/seed-clickhouse.txt
+                php bin/benchmark-ch.php | tee logs/benchmark.txt ;;
+            15) php bin/ai-check.php | tee logs/ai.txt ;;
+            16) php bin/profile.php --url=http://127.0.0.1:8000 --n=5 --explain | tee logs/profile.txt ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-${{ matrix.lab }}-results
+          path: logs/
