@@ -1,0 +1,54 @@
+@startuml
+!pragma layout smetana
+hide circle
+skinparam linetype ortho
+entity clients {
+  id : integer <<PK>>
+  name : varchar(120)
+  phone : varchar(32)
+}
+entity executors {
+  id : integer <<PK>>
+  name : varchar(120)
+  specialization : varchar(80)
+  phone : varchar(32)
+}
+entity executor_profiles {
+  executor_id : integer <<PK>> <<FK>>
+  notes : text
+  active : boolean
+}
+entity repairs {
+  id : integer <<PK>>
+  client_id : integer <<FK>>
+  executor_id : integer <<FK>>
+  title : varchar(200)
+  description : text
+  asset_location : varchar(120)
+  status : varchar(20)
+  priority : varchar(10)
+  created_at : date
+}
+entity categories {
+  id : integer <<PK>>
+  name : varchar(80)
+}
+entity repair_categories {
+  repair_id : integer <<PK>> <<FK>>
+  category_id : integer <<PK>> <<FK>>
+}
+entity repair_comments {
+  id : integer <<PK>>
+  repair_id : integer <<FK>>
+  executor_id : integer <<FK>>
+  body : text
+  created_at : timestamp
+}
+clients ||--o{ repairs
+executors |o--o{ repairs
+executors ||--o| executor_profiles
+repairs ||--o{ repair_categories
+categories ||--o{ repair_categories
+repairs ||--o{ repair_comments
+executors |o--o{ repair_comments
+@enduml
