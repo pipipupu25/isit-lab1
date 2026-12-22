@@ -1,0 +1,2 @@
+выполнен sql/schema.sql
+выполнен sql/seed.sql
