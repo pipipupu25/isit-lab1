@@ -1,0 +1,11 @@
+создано событий: 20000 за 30 дней
+  task_updated       8652
+  task_created       3799
+  login              3683
+  logout             2544
+  login_failed        747
+  server_error        226
+  task_deleted        157
+  project_updated     120
+  project_created      60
+  project_deleted      12
